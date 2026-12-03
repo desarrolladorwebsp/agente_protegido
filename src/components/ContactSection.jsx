@@ -1,9 +1,9 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import Link from "next/link";
-import { sendContactEmail } from "../lib/email";
+import { siteConfig } from "@/constants/site";
 import {
   ShieldCheck,
   Phone,
@@ -67,6 +67,7 @@ const initialFormData = {
   urgencia: "",
   situacionDetalle: "",
   terminos: false,
+  _hp: "",
 };
 
 const requiredFields = [
@@ -225,6 +226,7 @@ export default function ContactSection() {
   const [modalType, setModalType] = useState(null);
   const [missingFields, setMissingFields] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submission = useRef(null);
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -281,42 +283,29 @@ export default function ContactSection() {
         ]),
       );
 
-      // 1) CRM cotizador vía API pública (server /api/leads → isaprespremium.cl)
-      // 2) EmailJS de la página (se mantiene aunque el CRM falle)
-      let crmRegistered = false;
-      try {
-        const crmResponse = await fetch("/api/leads", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(sanitizedData),
-        });
-        const crmPayload = await crmResponse.json().catch(() => null);
-
-        if (crmResponse.ok && crmPayload?.registered) {
-          crmRegistered = true;
-        } else {
-          console.error(
-            "Registro CRM falló",
-            crmResponse.status,
-            crmPayload?.code ?? crmPayload?.error ?? "",
-          );
-        }
-      } catch (crmError) {
-        console.error("Registro CRM no disponible:", crmError);
+      const payload = JSON.stringify(sanitizedData);
+      if (submission.current?.payload !== payload) {
+        submission.current = { payload, id: crypto.randomUUID() };
       }
 
-      await sendContactEmail(sanitizedData);
+      const response = await fetch("/api/leads", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": submission.current.id,
+        },
+        body: payload,
+      });
 
-      if (!crmRegistered) {
-        console.warn(
-          "Lead enviado por correo, pero no quedó registrado en el cotizador. Revisa COTIZADOR_PUBLIC_API_SECRET en Vercel.",
-        );
+      if (!response.ok) {
+        setModalType("error");
+        return;
       }
 
+      submission.current = null;
       setModalType("success");
       setFormData(initialFormData);
-    } catch (error) {
-      console.error("Error al enviar el correo:", error);
+    } catch {
       setModalType("error");
     } finally {
       setIsSubmitting(false);
@@ -418,7 +407,7 @@ export default function ContactSection() {
               </div>
 
               <motion.a
-                href="mailto:contact@agenteseguro.cl"
+                href={`mailto:${siteConfig.contact.email}`}
                 initial={{ opacity: 0, y: 18 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.35 }}
@@ -459,6 +448,17 @@ export default function ContactSection() {
                   </div>
 
                   <form className="space-y-4" onSubmit={handleSubmit}>
+                    <div hidden>
+                      <label htmlFor="contact-website">Sitio web</label>
+                      <input
+                        id="contact-website"
+                        name="_hp"
+                        value={formData._hp}
+                        onChange={handleChange}
+                        autoComplete="off"
+                        tabIndex={-1}
+                      />
+                    </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="sm:col-span-2">
                         <div className="relative">
