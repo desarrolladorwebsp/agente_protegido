@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { siteConfig } from "@/constants/site";
-import { sendContactEmail } from "@/lib/email";
+import { sendContactEmails } from "@/lib/email";
 
 export const runtime = "nodejs";
 
@@ -123,7 +123,8 @@ export async function POST(request) {
 
   const body = await request.json().catch(() => null);
   if (asTrimmedString(body?._hp ?? body?.website)) {
-    return NextResponse.json({ ok: true, registered: false });
+    console.warn("[api/leads] Solicitud detenida por el filtro antispam.");
+    return NextResponse.json({ ok: false }, { status: 400 });
   }
 
   const lead = readLead(body);
@@ -141,16 +142,36 @@ export async function POST(request) {
   }
 
   const requestId = request.headers.get("idempotency-key");
-  const id = /^[0-9a-f-]{36}$/i.test(requestId ?? "") ? requestId : randomUUID();
+  const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  const id = uuid.test(requestId ?? "") ? requestId.toLowerCase() : randomUUID();
+  const reference = `AP-${id.slice(0, 8).toUpperCase()}`;
 
   try {
-    const result = await sendContactEmail(lead, apiKey, id);
+    const result = await sendContactEmails(lead, apiKey, id, reference);
+    const body = await result.json().catch(() => null);
     if (!result.ok) {
-      console.error("[api/leads] Resend rechazó el envío:", result.status);
+      const errorCode = /^[a-z_]+$/.test(body?.name ?? "") ? body.name : undefined;
+      console.error("[api/leads] Resend rechazó los dos avisos:", {
+        reference,
+        status: result.status,
+        errorCode,
+      });
       return NextResponse.json({ ok: false }, { status: 502 });
     }
+
+    const [admin, customer] = Array.isArray(body?.data) ? body.data : [];
+    if (!admin?.id || !customer?.id) {
+      console.error("[api/leads] Resend no devolvió ambos identificadores:", reference);
+      return NextResponse.json({ ok: false }, { status: 502 });
+    }
+
+    console.info("[api/leads] Resend aceptó ambos avisos:", {
+      reference,
+      admin: admin.id,
+      customer: customer.id,
+    });
   } catch {
-    console.error("[api/leads] No se pudo conectar al servicio de correo.");
+    console.error("[api/leads] No se pudo conectar al servicio de correo:", reference);
     return NextResponse.json({ ok: false }, { status: 502 });
   }
 
@@ -162,5 +183,5 @@ export async function POST(request) {
       })
     : false;
 
-  return NextResponse.json({ ok: true, registered });
+  return NextResponse.json({ ok: true, registered, reference });
 }

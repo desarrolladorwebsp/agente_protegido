@@ -167,9 +167,9 @@ function StatusModal({ type, missingFields = [], onClose }) {
               <div className="mt-3 text-center text-sm leading-6 text-white/65 sm:text-[15px]">
                 {isSuccess && (
                   <p>
-                    Tu solicitud fue enviada correctamente. Nuestro equipo
-                    revisará tu caso y se pondrá en contacto contigo a la
-                    brevedad.
+                    Recibimos tu solicitud. Te enviamos una confirmación al
+                    correo que ingresaste. Nuestro equipo revisará tu caso y
+                    se pondrá en contacto contigo.
                   </p>
                 )}
                 {isError && (
@@ -192,9 +192,15 @@ function StatusModal({ type, missingFields = [], onClose }) {
                 )}
                 {isSendError && (
                   <p>
-                    Ocurrió un error al enviar tu formulario. Por favor
-                    inténtalo nuevamente o contáctanos directamente por
-                    WhatsApp.
+                    No pudimos confirmar el envío del formulario. Puedes
+                    intentarlo de nuevo o escribir a{" "}
+                    <a
+                      className="text-white underline"
+                      href={`mailto:${siteConfig.contact.email}`}
+                    >
+                      {siteConfig.contact.email}
+                    </a>
+                    .
                   </p>
                 )}
               </div>
@@ -297,7 +303,8 @@ export default function ContactSection() {
         body: payload,
       });
 
-      if (!response.ok) {
+      const result = await response.json();
+      if (!response.ok || !result.ok || !result.reference) {
         setModalType("error");
         return;
       }
